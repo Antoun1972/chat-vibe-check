@@ -79,8 +79,10 @@ select{background:var(--navy2);color:var(--text);border:1.5px solid var(--navy3)
 @media (prefers-reduced-motion:reduce){html,body{animation:none}.ev{transition:none;opacity:1;transform:none}.mini.pulse,.chip.pop{animation:none}}
 html{scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
 .tawrap{position:relative}
-#mic{position:absolute;left:10px;bottom:12px;width:46px;height:46px;border-radius:50%;padding:0;font-size:21px;line-height:1;background:var(--navy3);border:1.5px solid var(--gold);color:var(--gold2)}
-#mic.rec{background:var(--bad);border-color:#ffb3aa;color:#fff;animation:rec 1.1s ease-in-out infinite}
+.microw{display:flex;gap:10px;margin-top:10px}
+.mic{flex:1;border-radius:14px;padding:11px 8px;font-size:16px;background:var(--navy3);border:1.5px solid var(--gold);color:var(--gold2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mic.small{flex:0 0 auto;font-size:14px;padding:11px 12px}.mic:disabled{opacity:.4}
+.mic.rec{background:var(--bad);border-color:#ffb3aa;color:#fff;animation:rec 1.1s ease-in-out infinite}
 @keyframes rec{0%,100%{box-shadow:0 0 0 0 rgba(239,106,91,.7)}50%{box-shadow:0 0 0 12px rgba(239,106,91,0)}}
 #micmsg.bad{color:#ffd5cf}
 </style>
@@ -95,7 +97,9 @@ html{scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
   <p class="sub">الصق المحادثة وشوف نبرة الطرف التاني: مهتم ولا بيضيع وقتك.</p>
 
   <div class="hero"><div class="mini pulse"><svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r="35" fill="none" stroke="#1c3866" stroke-width="8"/><circle id="harc" cx="42" cy="42" r="35" fill="none" stroke="#d4a537" stroke-width="8" stroke-linecap="round" stroke-dasharray="220" stroke-dashoffset="220"/></svg><b id="hnum">0</b></div><p><strong>اهتمام؟ ولا مجاملة؟</strong>الصق المحادثة وشوف النسبة (الرقم ده مثال توضيحي بس).</p></div>
-  <div class="tawrap"><textarea id="inp" placeholder="الصق المحادثة هنا&#10;&#10;واتساب: 12/16/26, 7:58 PM - أحمد: ازيك؟&#10;أو عادي: أنا: ازيك؟ / هو: تمام" aria-label="المحادثة"></textarea><button id="mic" type="button" aria-label="اكتب بالصوت" title="اكتب بالصوت">🎤</button></div>
+  <div class="tawrap"><textarea id="inp" placeholder="الصق المحادثة هنا&#10;&#10;واتساب: 12/16/26, 7:58 PM - أحمد: ازيك؟&#10;أو عادي: أنا: ازيك؟ / هو: تمام" aria-label="المحادثة"></textarea></div>
+  <div class="microw"><button class="mic" id="micGo" type="button" aria-label="ابدأ الكتابة بالصوت">🎤 اتكلم</button><button class="mic" id="micStop" type="button" disabled aria-label="وقف التسجيل">⏹ وقف</button><button class="mic small" id="micFlip" type="button" aria-label="اقلب البداية">🔁 اقلب البداية</button></div>
+  <div class="hint">بيتكتب سطر لكل جملة، والأدوار بالتبادل. عدّل أي سطر بإيدك لو احتاج.</div>
   <div id="micmsg" class="hint" style="display:none" role="status"></div>
   <div class="row"><button class="ghost" id="pick" type="button" style="flex:1">📄 اختار ملف المحادثة (.txt)</button><input type="file" id="file" accept=".txt,text/plain" hidden></div>
   <div class="hint">الملف بيتقرا على جهازك بس، ومش بيترفع لأي مكان.</div>
@@ -190,7 +194,7 @@ function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
 function fmtGap(min){if(min<60)return Math.round(min)+' دقيقة';if(min<1440){var h=min/60;return (Math.round(h*10)/10).toString().replace(/\.0$/,'')+' ساعة';}return Math.round(min/1440)+' يوم';}
 function analyze(text,meName){
  var P=parse(text),msgs=P.msgs;
- if(!P.format||!msgs.length)return {error:'مش لاقي أي رسالة في النص ده. لازم كل رسالة تبقى بشكل «الاسم: الرسالة» (مع تاريخ أو من غيره)، أو «أنا: ... / هو: ...».'};
+ if(!P.format||!msgs.length)return {help:true,error:'النص مفيهوش أسماء. دوس 🎤 اتكلم واحكي المحادثة جملة جملة بالتبادل، أو اكتب السطر بالشكل: الاسم: الكلام.'};
  var sp=speakers(msgs),me,named=true;
  if(sp.length<2)return {error:'لقيت متكلم واحد بس («'+(sp[0]==='__me__'?'أنا':sp[0]==='__other__'?'هو':sp[0])+'»). محتاج رسالة واحدة على الأقل من كل طرف.'};
  if(sp.indexOf('__me__')>=0){me='__me__';named=false;}
@@ -361,24 +365,52 @@ var KEY='cvc_last_chat';
       f.value='';run();};
     fr.readAsText(file,'UTF-8');});
 })();
-/* ---- Mic (Web Speech API). Note: the browser itself may send audio to its vendor's speech service. ---- */
+/* ---- Mic (Web Speech API): one button, keeps listening, one line per sentence, roles alternate. ---- */
 (function(){
-  var btn=$('mic'),box=$('micmsg'),SR=null,rec=null,on=false;
+  var go=$('micGo'),st=$('micStop'),fl=$('micFlip'),box=$('micmsg'),rec=null,listening=false,startOther=false,idleT=null,lastTxt='',lastAt=0;
   function say(t,bad){box.style.display=t?'block':'none';box.textContent=t||'';box.className='hint'+(bad?' bad':'');}
-  function stop(){on=false;btn.classList.remove('rec');btn.setAttribute('aria-label','اكتب بالصوت');}
-  btn.addEventListener('click',function(){
-    FX.tick();SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-    if(on&&rec){try{rec.stop();}catch(e){}stop();say('');return;}
-    if(!SR){say('المتصفح ده مش بيدعم الكتابة بالصوت. جرّب Chrome على أندرويد أو Safari حديث، أو الصق النص.',true);return;}
-    if(location.protocol==='file:'||window.isSecureContext===false){say('الميكروفون بيشتغل بس لما الصفحة تتفتح من لينك https (بعد النشر). من ملف على الموبايل المتصفح بيمنعه. دلوقتي اكتب أو الصق النص.',true);return;}
-    try{rec=new SR();}catch(e){say('مقدرتش أشغل الميكروفون على المتصفح ده.',true);return;}
-    rec.lang='ar-EG';rec.interimResults=false;rec.continuous=false;rec.maxAlternatives=1;
-    rec.onresult=function(e){var t='';for(var i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal)t+=e.results[i][0].transcript+' ';}
-      t=t.trim();if(t){inp.value=(inp.value&&!/\s$/.test(inp.value)?inp.value+'\n':inp.value)+t;try{localStorage.setItem(KEY,inp.value);}catch(x){}}};
-    rec.onerror=function(e){stop();var c=e&&e.error;
-      say(c==='not-allowed'||c==='service-not-allowed'?'المتصفح منع الميكروفون. اسمح له من إعدادات الموقع وجرّب تاني.':c==='no-speech'?'مسمعتش صوت. دوس على المايك وتكلم.':c==='network'?'الكتابة بالصوت محتاجة نت على المتصفح ده.':c==='audio-capture'?'مش لاقي ميكروفون شغال.':'حصلت مشكلة في الكتابة بالصوت ('+(c||'؟')+').',true);};
-    rec.onend=function(){if(on){stop();say('');}};
-    try{rec.start();on=true;btn.classList.add('rec');btn.setAttribute('aria-label','وقف التسجيل');say('بسمعك... اتكلم دلوقتي، والنص هيتكتب لوحده.');}catch(e){stop();say('مقدرتش أبدأ التسجيل. جرّب تاني.',true);}
+  function label(v){return v==='__me__'?'أنا':v==='__other__'?'هو':v;}
+  function names(){
+    var sel=$('me'),shown=$('who').style.display!=='none'&&sel.options.length>1;
+    if(shown){var me=sel.value,ot='';for(var i=0;i<sel.options.length;i++){if(sel.options[i].value!==me){ot=sel.options[i].value;break;}}return [label(me),label(ot||'__other__')];}
+    return ['أنا','هو'];
+  }
+  function lastLines(v){return v.replace(/\s+$/,'').split('\n');}
+  function nextIdx(){ // 0 = me, 1 = other; derived from the last line in the box so hand edits are respected
+    var n=names(),v=inp.value;if(!v.trim())return startOther?1:0;
+    var l=lastLines(v).pop();
+    if(l.indexOf(n[0]+':')===0)return 1;if(l.indexOf(n[1]+':')===0)return 0;
+    return startOther?1:0;
+  }
+  function addLine(t){var n=names(),v=inp.value,p=n[nextIdx()];if(v&&!/\n$/.test(v))v+='\n';inp.value=v+p+': '+t;try{localStorage.setItem(KEY,inp.value);}catch(x){}inp.scrollTop=inp.scrollHeight;FX.soft();}
+  function setUI(on){listening=on;go.classList.toggle('rec',on);go.disabled=on;st.disabled=!on;if(!on&&idleT){clearTimeout(idleT);idleT=null;}}
+  function arm(){if(idleT)clearTimeout(idleT);idleT=setTimeout(function(){if(listening){halt();say('وقفت التسجيل لأن مفيش كلام بقاله دقيقتين. دوس «اتكلم» لو عايز تكمل.');}},120000);}
+  function halt(){setUI(false);var r=rec;rec=null;if(r){try{r.stop();}catch(e){}}}
+  function begin(){
+    var SR=window.SpeechRecognition||window.webkitSpeechRecognition,r;
+    try{r=new SR();}catch(e){halt();say('مقدرتش أشغل الميكروفون على المتصفح ده.',true);return;}
+    rec=r;r.lang='ar-EG';r.interimResults=false;r.continuous=true;r.maxAlternatives=1;
+    r.onresult=function(e){for(var i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;var t=(e.results[i][0].transcript||'').trim();if(!t)continue;
+      var now=Date.now();if(t===lastTxt&&now-lastAt<1500)continue;lastTxt=t;lastAt=now;addLine(t);arm();}};
+    r.onerror=function(e){var c=e&&e.error;if(rec!==r)return;
+      if(c==='no-speech'||c==='aborted')return; // onend will restart
+      halt();say(c==='not-allowed'||c==='service-not-allowed'?'المتصفح منع الميكروفون. اسمح له من إعدادات الموقع وجرّب تاني.':c==='network'?'الكتابة بالصوت محتاجة نت على المتصفح ده.':c==='audio-capture'?'مش لاقي ميكروفون شغال.':'حصلت مشكلة في الكتابة بالصوت ('+(c||'؟')+').',true);};
+    r.onend=function(){if(rec===r&&listening){setTimeout(function(){if(listening&&rec===r){begin();}},250);}};
+    try{r.start();}catch(e){halt();say('مقدرتش أبدأ التسجيل. جرّب تاني.',true);}
+  }
+  go.addEventListener('click',function(){
+    FX.tick();
+    var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){say('المتصفح ده مش بيدعم الكتابة بالصوت. جرّب Chrome على أندرويد أو Safari حديث، أو اكتب السطر بالشكل: الاسم: الكلام.',true);return;}
+    if(location.protocol==='file:'||window.isSecureContext===false){say('الميكروفون بيشتغل بس لما الصفحة تتفتح من لينك https. من ملف على الموبايل المتصفح بيمنعه. دلوقتي اكتب أو الصق النص.',true);return;}
+    setUI(true);arm();say('بسمعك... اتكلم براحتك. كل جملة هتتكتب سطر جديد، والأدوار بالتبادل. دوس «وقف» لما تخلّص.');begin();
+  });
+  st.addEventListener('click',function(){FX.tick();halt();say('اتوقف التسجيل. النص في الصندوق وتقدر تعدله.');});
+  fl.addEventListener('click',function(){FX.tick();
+    var n=names(),a=n[0]+':',b=n[1]+':';
+    var ls=inp.value.split('\n').map(function(l){if(l.indexOf(a)===0)return b+l.slice(a.length);if(l.indexOf(b)===0)return a+l.slice(b.length);return l;});
+    inp.value=ls.join('\n');startOther=!startOther;try{localStorage.setItem(KEY,inp.value);}catch(x){}
+    say(inp.value.trim()?'اتبدلت الأدوار: أول سطر بقى «'+((ls.find(function(l){return l.indexOf(a)===0||l.indexOf(b)===0;})||'').split(':')[0]||n[1])+'».':'أول سطر هيبقى «'+(startOther?n[1]:n[0])+'».');
   });
 })();
 var inp=$('inp');
@@ -392,7 +424,7 @@ function run(meName){
   try{localStorage.setItem(KEY,txt);}catch(e){}
   if(!txt.trim()){err('الصق المحادثة الأول.');return;}
   var r;try{r=VibeCore.analyze(txt,typeof meName==='string'?meName:null);}catch(e){err('حصلت مشكلة وأنا بقرا المحادثة. جرب تنسخها تاني.');return;}
-  if(r.error){$('result').style.display='none';err(r.error);return;}
+  if(r.error){$('result').style.display='none';if(r.help){var h=document.createElement('div');h.className='warn';h.textContent=r.error;$('msg').appendChild(h);}else err(r.error);return;}
   if(r.warn){var w=document.createElement('div');w.className='warn';w.textContent=r.warn;$('msg').appendChild(w);}
   show(r);
 }
