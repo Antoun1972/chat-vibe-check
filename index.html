@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1b3a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Chat Vibe Check | TONY AI</title>
 <style>
 :root{--navy:#0b1b3a;--navy2:#13294f;--navy3:#1c3866;--gold:#d4a537;--gold2:#f0c765;--text:#f4f1e8;--mute:#a9b4cc;--good:#4cc38a;--bad:#ef6a5b;--mid:#e6b94a}
@@ -85,6 +88,17 @@ html{scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
 .mic.rec{background:var(--bad);border-color:#ffb3aa;color:#fff;animation:rec 1.1s ease-in-out infinite}
 @keyframes rec{0%,100%{box-shadow:0 0 0 0 rgba(239,106,91,.7)}50%{box-shadow:0 0 0 12px rgba(239,106,91,0)}}
 #micmsg.bad{color:#ffd5cf}
+.card.audio{margin:12px 0 0;padding:14px}
+.card.audio h2{margin:0 0 8px}
+.arow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:14px;color:var(--mute)}
+.arow select{max-width:100%;flex:1;min-width:140px}
+#apanel{display:none;margin-top:12px}
+#amsg{font-size:15px}#amsg.bad{color:#ffd5cf}
+.pbar{height:10px;background:var(--navy);border-radius:9px;overflow:hidden;margin:8px 0}
+.pbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--gold),var(--gold2));border-radius:9px;transition:width .3s}
+.pbar.ind i{width:35%;animation:ind 1.3s linear infinite}
+@keyframes ind{0%{transform:translateX(100%)}100%{transform:translateX(-300%)}}
+body.dragging textarea{border-color:var(--gold);box-shadow:0 0 0 3px rgba(212,165,55,.35)}
 </style>
 </head>
 <body>
@@ -103,6 +117,14 @@ html{scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
   <div id="micmsg" class="hint" style="display:none" role="status"></div>
   <div class="row"><button class="ghost" id="pick" type="button" style="flex:1">📄 اختار ملف المحادثة (.txt)</button><input type="file" id="file" accept=".txt,text/plain" hidden></div>
   <div class="hint">الملف بيتقرا على جهازك بس، ومش بيترفع لأي مكان.</div>
+  <div class="card audio">
+    <h2>🎙 تسجيل صوتي (واتساب أو غيره)</h2>
+    <div class="row" style="margin-top:0"><button class="ghost" id="apick" type="button" style="flex:1">🎙 اختار تسجيل صوتي</button><input type="file" id="audio" accept=".opus,.ogg,.oga,.mp3,.m4a,.aac,.wav,.webm,audio/*" hidden></div>
+    <div class="arow"><label for="arole">مين اللي بيتكلم؟</label><select id="arole"><option value="other">هو (رسالة صوتية منه)</option><option value="me">أنا</option><option value="alt">اتنين بالتبادل (يبدّل عند كل سكتة)</option></select></div>
+    <div class="arow"><label for="amodel">الموديل:</label><select id="amodel"><option value="onnx-community/whisper-small">أدق، موصى بيه (small، حوالي ٢٥٠ ميجا)</option><option value="onnx-community/whisper-base">أخف وأسرع بس دقته ضعيفة في العربي (base، حوالي ٨٠ ميجا)</option></select></div>
+    <div class="hint">ممكن كمان تسحب الملف وتسيبه على الصفحة (ديسكتوب). أول مرة بيحمّل موديل التفريغ من الإنترنت وبعدها بيتخزن على الجهاز. الصوت نفسه مش بيتبعت لأي مكان. التفريغ ممكن فيه أخطاء، راجع النص.</div>
+    <div id="apanel" role="status"><div id="amsg"></div><div class="pbar" id="abar"><i></i></div><button class="ghost" id="astop" type="button">⏹ وقف</button></div>
+  </div>
   <div class="row">
     <button class="main" id="go">حلل دلوقتي</button>
     <button class="ghost" id="demo">جرّب مثال</button>
@@ -186,6 +208,8 @@ function parse(text){
   if(msgs.length)fmt='plain';
  }
  msgs=msgs.filter(function(r){return r.text!==undefined&&!SKIP.test(r.text)&&r.text.trim().length>0;});
+ msgs.forEach(function(r){if(/^\s*\ud83c\udf99\ufe0f?\s*/.test(r.text)){r.voice=true;r.text=r.text.replace(/^\s*\ud83c\udf99\ufe0f?\s*/,'');}});
+ msgs=msgs.filter(function(r){return r.text.trim().length>0;});
  return {format:msgs.length?fmt:null,msgs:msgs};
 }
 function speakers(msgs){var s=[];msgs.forEach(function(m){if(s.indexOf(m.who)<0)s.push(m.who);});return s;}
@@ -196,7 +220,7 @@ function analyze(text,meName){
  var P=parse(text),msgs=P.msgs;
  if(!P.format||!msgs.length)return {help:true,error:'النص مفيهوش أسماء. دوس 🎤 اتكلم واحكي المحادثة جملة جملة بالتبادل، أو اكتب السطر بالشكل: الاسم: الكلام.'};
  var sp=speakers(msgs),me,named=true;
- if(sp.length<2)return {error:'لقيت متكلم واحد بس («'+(sp[0]==='__me__'?'أنا':sp[0]==='__other__'?'هو':sp[0])+'»). محتاج رسالة واحدة على الأقل من كل طرف.'};
+ if(sp.length<2)return {help:true,error:'لقيت متكلم واحد بس («'+(sp[0]==='__me__'?'أنا':sp[0]==='__other__'?'هو':sp[0])+'»). ضيف رسالة منك على الأقل (اكتب «أنا: ...» أو دوس 🎤 اتكلم) أو الصق باقي المحادثة، وبعدين دوس حلل.'};
  if(sp.indexOf('__me__')>=0){me='__me__';named=false;}
  else if(sp.indexOf('__other__')>=0&&sp.length===2){me=sp[0]==='__other__'?sp[1]:sp[0];named=false;}
  else me=(meName&&sp.indexOf(meName)>=0)?meName:sp[0];
@@ -232,7 +256,7 @@ function analyze(text,meName){
   else if(v){vague+=1;}
   if(gap!==null&&replyToQ&&gap>=120){imp-=2;why.push('اتأخر '+fmtGap(gap)+' في الرد على سؤال');}
   else if(gap!==null&&gap<=5&&!c&&wc>=3){imp+=1;why.push('رد في خلال دقايق');}
-  if(why.length)ev.push({text:m.text.replace(/\s+/g,' ').trim(),imp:imp,why:why,i:i});
+  if(why.length)ev.push({text:m.text.replace(/\s+/g,' ').trim(),imp:imp,why:why,i:i,voice:!!m.voice});
  });
  // ignored questions
  var mq=0,weak=0;
@@ -287,7 +311,7 @@ function analyze(text,meName){
   else if(ib<order[1].length){picks.push(Object.assign({kind:favorPos?'neg':'pos'},order[1][ib++]));}
   if(picks.length>=4&&ib>=order[1].length&&ia>=3)break;
  }
- if(picks.length<3){O.forEach(function(m,j){if(picks.length<3&&!picks.some(function(p){return p.text===m.text.replace(/\s+/g,' ').trim();}))picks.push({kind:'mid',text:m.text.replace(/\s+/g,' ').trim(),imp:0,why:['رد عادي من غير إشارة واضحة']});});}
+ if(picks.length<3){O.forEach(function(m,j){if(picks.length<3&&!picks.some(function(p){return p.text===m.text.replace(/\s+/g,' ').trim();}))picks.push({kind:'mid',text:m.text.replace(/\s+/g,' ').trim(),imp:0,voice:!!m.voice,why:['رد عادي من غير إشارة واضحة']});});}
  picks.forEach(function(p){if(p.imp>0)p.kind='pos';else if(p.imp<0)p.kind='neg';else p.kind='mid';});
  var warn=null;if(O.length<5)warn='المحادثة قصيرة (رسائل الطرف التاني '+O.length+' بس)، فالنتيجة أقل ثقة.';
  if(!hasT)warn=(warn?warn+' ':'')+'مفيش توقيت في الرسائل، فمش هحسب سرعة الرد ولا مين بيبدأ بعد غياب.';
@@ -398,6 +422,7 @@ var KEY='cvc_last_chat';
     r.onend=function(){if(rec===r&&listening){setTimeout(function(){if(listening&&rec===r){begin();}},250);}};
     try{r.start();}catch(e){halt();say('مقدرتش أبدأ التسجيل. جرّب تاني.',true);}
   }
+  window.CVC={names:names,nextIdx:nextIdx};
   go.addEventListener('click',function(){
     FX.tick();
     var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -416,6 +441,117 @@ var KEY='cvc_last_chat';
 var inp=$('inp');
 try{var s=localStorage.getItem(KEY);if(s)inp.value=s;}catch(e){}
 var DEMO='12/16/26, 7:00 PM - أنا: صباح الخير، عامل ايه؟ يومك كان عامل ازاي؟\n12/16/26, 7:02 PM - سارة: الحمد لله، يومي كان طويل بس حلو! وانت؟ عملت ايه في الشغل النهاردة؟\n12/16/26, 7:04 PM - أنا: كويس، خلصت مشروع كبير. ايه رأيك نخرج بكرة نشرب قهوة؟\n12/16/26, 7:05 PM - سارة: فكرة حلوة جدا! تحب نتقابل الساعة ٦ في المكان اللي جنب الجامعة؟ 😍\n12/16/26, 7:06 PM - أنا: تمام، وانتي بتحبي القهوة بإيه؟\n12/16/26, 7:07 PM - سارة: بحب اللاتيه، وانت؟ 😊';
+
+/* ---- Audio transcription: decode locally, Whisper (transformers.js, WASM) in a worker. Audio never leaves the device. ---- */
+(function(){
+  var LIB='https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2';
+  var EXPECT={'onnx-community/whisper-base':77e6,'onnx-community/whisper-small':250e6};
+  var inA=$('audio'),panel=$('apanel'),amsg=$('amsg'),bar=$('abar'),stopB=$('astop'),pick=$('apick');
+  var worker=null,busy=false,tick=null,T={};
+  window.CVC_STATS=T;
+  var EXT=/\.(opus|ogg|oga|mp3|m4a|aac|wav|webm|mp4|3gp|amr)$/i;
+  function isAudio(f){return (f.type&&f.type.indexOf('audio')===0)||EXT.test(f.name||'');}
+  function show(msg,pct,bad){panel.style.display='block';amsg.textContent=msg;amsg.className=bad?'bad':'';
+    if(pct==null){bar.classList.add('ind');bar.firstChild.style.width='';}else{bar.classList.remove('ind');bar.firstChild.style.width=Math.max(2,Math.min(100,pct))+'%';}}
+  function fin(){busy=false;pick.disabled=false;stopB.style.display='none';if(tick){clearInterval(tick);tick=null;}}
+  function fail(msg){fin();T.error=msg;show(msg,0,true);bar.classList.remove('ind');}
+  function workerMain(){
+    var Tm=null,asr=null,mid=null,files={};
+    function post(m){self.postMessage(m);}
+    self.onmessage=async function(e){var m=e.data;if(m.type!=='run')return;
+      try{
+        if(!Tm){Tm=await import(m.lib);Tm.env.allowLocalModels=false;}
+        if(!asr||mid!==m.model){post({type:'status',stage:'load'});files={};
+          asr=await Tm.pipeline('automatic-speech-recognition',m.model,{dtype:{encoder_model:'q8',decoder_model_merged:'q8'},device:'wasm',
+            progress_callback:function(p){if(p.status==='progress'&&p.total){files[p.file]={l:p.loaded,t:p.total};var L=0;for(var k in files)L+=files[k].l;post({type:'dl',loaded:L});}}});
+          mid=m.model;}
+        post({type:'status',stage:'run'});
+        var out=await asr(m.audio,{language:'arabic',task:'transcribe',chunk_length_s:30,stride_length_s:5,return_timestamps:true});
+        post({type:'done',out:Array.isArray(out)?out[0]:out});
+      }catch(err){post({type:'error',message:String((err&&err.message)||err)});}
+    };
+  }
+  async function decode(file){
+    var buf=await file.arrayBuffer(),AC=window.AudioContext||window.webkitAudioContext,ctx;
+    try{ctx=new AC({sampleRate:16000});}catch(e){ctx=new AC();}
+    var ab;
+    try{ab=await new Promise(function(res,rej){var p=ctx.decodeAudioData(buf,res,rej);if(p&&p.catch)p.catch(rej);});}
+    finally{try{ctx.close();}catch(e){}}
+    var n=ab.length,ch=ab.numberOfChannels,mono=new Float32Array(n),c,i;
+    for(c=0;c<ch;c++){var d=ab.getChannelData(c);for(i=0;i<n;i++)mono[i]+=d[i]/ch;}
+    if(ab.sampleRate!==16000){
+      var oc=new OfflineAudioContext(1,Math.ceil(n*16000/ab.sampleRate),16000),b=oc.createBuffer(1,n,ab.sampleRate);b.copyToChannel(mono,0);
+      var src=oc.createBufferSource();src.buffer=b;src.connect(oc.destination);src.start();
+      var r=await oc.startRendering();mono=r.getChannelData(0).slice();
+    }
+    return mono;
+  }
+  function clean(t){return String(t||'').replace(/\s+/g,' ').trim();}
+  function appendLine(prefix,text){var v=inp.value;if(v&&!/\n$/.test(v))v+='\n';inp.value=v+prefix+': 🎙 '+text;}
+  function finish(out,mode){
+    var names=window.CVC.names(),lines=[];
+    var chunks=(out.chunks||[]).filter(function(c){return clean(c.text);});
+    if(mode==='alt'&&chunks.length){
+      var cur=null,prevEnd=null;
+      chunks.forEach(function(c){var st=c.timestamp&&c.timestamp[0]!=null?c.timestamp[0]:0,en=c.timestamp&&c.timestamp[1]!=null?c.timestamp[1]:st;
+        if(cur===null||(prevEnd!==null&&st-prevEnd>=0.7)){cur={text:clean(c.text)};lines.push(cur);}else cur.text+=' '+clean(c.text);
+        prevEnd=en;});
+      var idx=window.CVC.nextIdx();
+      lines.forEach(function(l,i){appendLine(names[(idx+i)%2],l.text);});
+    }else{
+      var txt=clean(out.text);if(!txt){fail('مسمعتش كلام واضح في التسجيل. جرّب تسجيل أوضح أو اكتب النص بإيدك.');return false;}
+      appendLine(mode==='me'?names[0]:names[1],txt);lines.push({text:txt});
+    }
+    try{localStorage.setItem(KEY,inp.value);}catch(e){}
+    T.lines=lines.length;T.text=clean(out.text);return true;
+  }
+  async function transcribe(file){
+    if(busy)return;
+    T={};window.CVC_STATS=T;T.file=file.name;
+    if(!window.WebAssembly||!window.Worker){show('المتصفح ده مش بيدعم التفريغ جوه الصفحة. جرّب Chrome حديث.',0,true);return;}
+    busy=true;pick.disabled=true;stopB.style.display='';
+    var model=$('amodel').value,mode=$('arole').value;T.model=model;
+    show('بقرا الملف وبفك الصوت...',null);
+    var audio;
+    try{audio=await decode(file);}catch(e){fail('المتصفح ده مش قادر يفك الملف الصوتي ده ('+(file.name||'ملف')+'). جرّب Chrome حديث، أو حوّل التسجيل لـmp3 أو wav وارفعه تاني.');return;}
+    var dur=audio.length/16000;T.audioSec=dur;
+    if(dur<0.6){fail('التسجيل قصير جدًا أو فاضي.');return;}
+    if(dur>600){fail('التسجيل أطول من ١٠ دقايق. قصّه أجزاء أقصر وارفعهم واحد واحد.');return;}
+    try{worker=new Worker(URL.createObjectURL(new Blob(['('+workerMain.toString()+')()'],{type:'text/javascript'})));}
+    catch(e){fail('المتصفح منع تشغيل التفريغ في الخلفية. جرّب Chrome حديث.');return;}
+    var t0=Date.now(),tRun=0,expect=EXPECT[model]||100e6;
+    worker.onmessage=function(e){var m=e.data;
+      if(m.type==='status'&&m.stage==='load'){T.loadStart=Date.now();show('بنحمّل موديل التفريغ (أول مرة بس)... بيتخزن بعدها على جهازك.',0);}
+      else if(m.type==='dl'){T.bytes=m.loaded;show('بنحمّل موديل التفريغ (أول مرة بس): '+(m.loaded/1e6).toFixed(0)+' ميجا من حوالي '+(expect/1e6).toFixed(0),m.loaded/expect*100);}
+      else if(m.type==='status'&&m.stage==='run'){T.loadMs=T.loadStart?Date.now()-T.loadStart:0;tRun=Date.now();
+        show('بيفرّغ '+Math.round(dur)+' ثانية صوت... (0 ثانية)',null);
+        tick=setInterval(function(){show('بيفرّغ '+Math.round(dur)+' ثانية صوت... ('+Math.round((Date.now()-tRun)/1000)+' ثانية)',null);},1000);}
+      else if(m.type==='done'){T.runMs=Date.now()-tRun;T.totalMs=Date.now()-t0;var ok=finish(m.out,mode);var rs=T.runMs/1000;
+        if(tick){clearInterval(tick);tick=null;}
+        if(ok){fin();FX.done();show('خلصنا: فرّغنا '+Math.round(dur)+' ثانية صوت في '+rs.toFixed(1)+' ثانية. النص اتحط في الصندوق، راجعه.',100);T.done=true;run();}
+        try{worker.terminate();}catch(x){}worker=null;}
+      else if(m.type==='error'){var msg=m.message||'';try{worker.terminate();}catch(x){}worker=null;
+        fail(/memory|alloc|OOM|out of/i.test(msg)?'الذاكرة خلصت أثناء التفريغ. جرّب الموديل الأخف (base) أو تسجيل أقصر.':/fetch|network|load failed|Failed to/i.test(msg)?'معرفتش أحمّل موديل التفريغ. اتأكد من النت وجرّب تاني. ('+msg.slice(0,80)+')':'حصلت مشكلة في التفريغ: '+msg.slice(0,120));}
+    };
+    worker.onerror=function(e){try{worker.terminate();}catch(x){}worker=null;fail('التفريغ وقع (المتصفح ممكن يكون وقّف الصفحة لقلة الذاكرة أو مش بيدعم الميزة دي). جرّب الموديل الأخف (base).');};
+    worker.postMessage({type:'run',lib:LIB,model:model,audio:audio},[audio.buffer]);
+  }
+  stopB.addEventListener('click',function(){FX.tick();if(worker){try{worker.terminate();}catch(e){}worker=null;}fin();show('اتوقف التفريغ. لو دوست عليه تاني هيبدأ من الأول.',0);bar.classList.remove('ind');});
+  pick.addEventListener('click',function(){FX.tick();inA.click();});
+  inA.addEventListener('change',function(){var f=inA.files&&inA.files[0];if(!f)return;if(!isAudio(f)){show('الملف ده مش صوتي. اختار .opus أو .ogg أو .mp3 أو .m4a أو .wav.',0,true);inA.value='';return;}inA.value='';transcribe(f);});
+  /* drag & drop (desktop): audio -> transcribe, .txt -> load as text */
+  ['dragenter','dragover'].forEach(function(n){document.addEventListener(n,function(e){e.preventDefault();document.body.classList.add('dragging');});});
+  ['dragleave','drop'].forEach(function(n){document.addEventListener(n,function(e){if(n==='dragleave'&&e.relatedTarget)return;document.body.classList.remove('dragging');});});
+  document.addEventListener('drop',function(e){e.preventDefault();var f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(!f)return;
+    if(isAudio(f))transcribe(f);else if(/\.txt$/i.test(f.name)||f.type==='text/plain'){var dt=new DataTransfer();dt.items.add(f);$('file').files=dt.files;$('file').dispatchEvent(new Event('change'));}
+    else show('الملف ده مش صوتي ولا نصي.',0,true);});
+  /* Share Target: file arrives through the service worker */
+  window.CVC_transcribe=transcribe;
+  if(/[?&]shared=1/.test(location.search)&&window.caches){
+    caches.open('cvc-share').then(function(c){return c.match(new URL('./shared-audio',location.href).href).then(function(r){if(!r)return;return r.blob().then(function(b){var nm=decodeURIComponent(r.headers.get('X-Name')||'voice.opus');c.delete(new URL('./shared-audio',location.href).href);try{history.replaceState(null,'',location.pathname);}catch(e){}transcribe(new File([b],nm,{type:b.type}));});});}).catch(function(){});
+  }
+  if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register('sw.js').catch(function(){});}
+})();
 $('demo').onclick=function(){FX.tick();inp.value=DEMO;run();};
 $('go').onclick=function(){FX.tick();run();};
 $('me').onchange=function(){run($('me').value);};
@@ -445,7 +581,7 @@ function show(r){
   setTimeout(function(){flash();FX.done();chip.style.opacity=1;if(!reduce){void chip.offsetWidth;chip.classList.add('pop');}},DUR+30);
   var ev=$('evs');ev.innerHTML='';
   r.evidence.forEach(function(e,i){var d=document.createElement('div');d.className='ev '+e.kind;d.tabIndex=0;d.setAttribute('role','button');
-    var q=document.createElement('q');q.textContent=e.text.length>160?e.text.slice(0,157)+'...':e.text;var s=document.createElement('span');s.textContent='السبب: '+e.why.join(' + ');d.appendChild(q);d.appendChild(s);
+    var q=document.createElement('q');q.textContent=(e.voice?'🎙 ':'')+(e.text.length>160?e.text.slice(0,157)+'...':e.text);var s=document.createElement('span');s.textContent='السبب: '+e.why.join(' + ');d.appendChild(q);d.appendChild(s);
     function tg(){d.classList.toggle('open');FX.soft();}d.addEventListener('click',tg);d.addEventListener('keydown',function(k){if(k.key==='Enter'||k.key===' '){k.preventDefault();tg();}});
     ev.appendChild(d);setTimeout(function(){d.classList.add('in');FX.blip(i);if(i===0)d.classList.add('open');},reduce?0:DUR+350+i*320);});
   var S=r.stats,c=$('cmp');c.innerHTML='';
