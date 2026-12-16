@@ -55,6 +55,13 @@ h2{font-size:17px;margin:0 0 10px;color:var(--gold)}
 select{background:var(--navy2);color:var(--text);border:1.5px solid var(--navy3);border-radius:10px;padding:8px;font:inherit;font-size:15px;max-width:60%}
 .disc{text-align:center;color:var(--mute);font-size:13.5px;margin-top:6px;padding:0 6px}
 .priv{text-align:center;color:#6f7da0;font-size:12px;margin-top:22px}
+.privbox{background:#0f2247;border:1px solid #1c3866;border-radius:12px;padding:12px 14px;margin:14px 0 2px;font-size:12.5px;line-height:1.7;color:#a9b4cc}
+.privbox .pt{color:var(--gold2);font-weight:700;font-size:13px;margin-bottom:6px}
+.privbox .pi{margin-top:6px}
+.privbox .pi b{color:var(--text)}
+.saverow{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;line-height:1.5;color:#6f7da0}
+.saverow span{flex:1}
+.saverow button{flex:0 0 auto;font-size:12px;padding:7px 10px}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 .wrap{position:relative;z-index:1}
 @keyframes bgshift{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
@@ -128,10 +135,18 @@ body.dragging textarea{border-color:var(--gold);box-shadow:0 0 0 3px rgba(212,16
   <h1>بيضحك عليك؟ <span>Chat Vibe Check</span></h1>
   <p class="sub">الصق المحادثة وشوف نبرة الطرف التاني: مهتم ولا بيضيع وقتك.</p>
 
+  <div class="privbox" id="privbox">
+    <div class="pt">🔒 الخصوصية باختصار</div>
+    <div class="pi"><b>المايك الحي (زرار «اتكلم»):</b> الكتابة بالصوت بتستخدم خدمة التعرف على الكلام اللي جوه المتصفح. في كروم الصوت ممكن يتبعت لخدمة جوجل عشان يتحوّل لنص، يعني مش مضمون إنه بيتفرّغ على جهازك.</div>
+    <div class="pi"><b>ملف صوتي بترفعه:</b> بيتفرّغ على جهازك بموديل whisper، والصوت مش بيتبعت لأي مكان.</div>
+    <div class="pi"><b>التحليل:</b> حساب النسبة بيتم على جهازك. النص اللي في الصندوق محفوظ في المتصفح على جهازك، وتقدر تمسحه من زرار «امسح النص».</div>
+  </div>
+
   <div class="hero"><div class="mini pulse"><svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r="35" fill="none" stroke="#1c3866" stroke-width="8"/><circle id="harc" cx="42" cy="42" r="35" fill="none" stroke="#d4a537" stroke-width="8" stroke-linecap="round" stroke-dasharray="220" stroke-dashoffset="220"/></svg><b id="hnum">0</b></div><p><strong>اهتمام؟ ولا مجاملة؟</strong>الصق المحادثة وشوف النسبة (الرقم ده مثال توضيحي بس).</p></div>
   <div class="tawrap"><textarea id="inp" placeholder="الصق المحادثة هنا&#10;&#10;واتساب: 12/16/26, 7:58 PM - أحمد: ازيك؟&#10;أو عادي: أنا: ازيك؟ / هو: تمام" aria-label="المحادثة"></textarea></div>
   <div class="microw"><button class="mic" id="micGo" type="button" aria-label="ابدأ الكتابة بالصوت">🎤 اتكلم</button><button class="mic" id="micStop" type="button" disabled aria-label="وقف التسجيل">⏹ وقف</button><button class="mic small" id="micFlip" type="button" aria-label="اقلب البداية">🔁 اقلب البداية</button></div>
   <div class="hint">بيتكتب سطر لكل جملة، والأدوار بالتبادل. عدّل أي سطر بإيدك لو احتاج.</div>
+  <div class="saverow"><span id="savehint">النص محفوظ على جهازك في المتصفح.</span><button class="ghost" id="clearTxt" type="button" aria-label="امسح النص المحفوظ">🗑 امسح النص</button></div>
   <div id="micmsg" class="hint" style="display:none" role="status"></div>
   <div class="row"><button class="ghost" id="pick" type="button" style="flex:1">📄 اختار ملف المحادثة (.txt)</button><input type="file" id="file" accept=".txt,text/plain" hidden></div>
   <div class="hint">الملف بيتقرا على جهازك بس، ومش بيترفع لأي مكان.</div>
@@ -166,7 +181,7 @@ body.dragging textarea{border-color:var(--gold);box-shadow:0 0 0 3px rgba(212,16
     <div class="card"><h2>أنت × الطرف التاني</h2><div class="cmp" id="cmp"></div></div>
     <div class="disc">دي قراءة نبرة من نص المحادثة، مش إثبات إن حد بيكدب.</div>
   </div>
-  <div class="priv">التحليل بيتم على موبايلك بس. المحادثة مش بتتبعت لأي مكان.</div>
+  <div class="priv">الحساب بيتم على جهازك. المايك الحي بيمر على خدمة التعرف على الكلام بتاعة المتصفح (التفاصيل في صندوق الخصوصية فوق).</div>
 </div>
 
 <script id="core">
@@ -528,6 +543,16 @@ var KEY='cvc_last_chat';
 })();
 var inp=$('inp');
 try{var s=localStorage.getItem(KEY);if(s)inp.value=s;}catch(e){}
+/* ---- Clear the saved text (localStorage + box + any result built from it) ---- */
+(function(){var b=$('clearTxt'),h=$('savehint'),t=null,old=h?h.textContent:'';
+  if(!b)return;
+  b.addEventListener('click',function(){FX.tick();
+    inp.value='';try{localStorage.removeItem(KEY);}catch(e){}
+    var r=$('result');if(r)r.style.display='none';$('msg').innerHTML='';typeTok++;
+    if(window.BG)BG.set('idle');
+    inp.focus();
+    if(h){h.textContent='اتمسح النص من الصفحة ومن المتصفح.';if(t)clearTimeout(t);t=setTimeout(function(){h.textContent=old;},3000);}});
+})();
 var DEMO='12/16/26, 7:00 PM - أنا: صباح الخير، عامل ايه؟ يومك كان عامل ازاي؟\n12/16/26, 7:02 PM - سارة: الحمد لله، يومي كان طويل بس حلو! وانت؟ عملت ايه في الشغل النهاردة؟\n12/16/26, 7:04 PM - أنا: كويس، خلصت مشروع كبير. ايه رأيك نخرج بكرة نشرب قهوة؟\n12/16/26, 7:05 PM - سارة: فكرة حلوة جدا! تحب نتقابل الساعة ٦ في المكان اللي جنب الجامعة؟ 😍\n12/16/26, 7:06 PM - أنا: تمام، وانتي بتحبي القهوة بإيه؟\n12/16/26, 7:07 PM - سارة: بحب اللاتيه، وانت؟ 😊';
 
 /* ---- Audio transcription: decode locally, Whisper (transformers.js, WASM) in a worker. Audio never leaves the device. ---- */
