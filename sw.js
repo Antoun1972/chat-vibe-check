@@ -1,5 +1,5 @@
 /* Chat Vibe Check service worker: receives shared audio (Share Target) and keeps the app shell offline. */
-var SHELL='cvc-shell-v5',SHARE='cvc-share';
+var SHELL='cvc-shell-v6',SHARE='cvc-share';
 var FILES=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',function(e){self.skipWaiting();e.waitUntil(caches.open(SHELL).then(function(c){return c.addAll(FILES);}).catch(function(){}));});
 self.addEventListener('activate',function(e){e.waitUntil(self.clients.claim());});
